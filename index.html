@@ -622,7 +622,6 @@
       let antiHowlFilter = null;
       let preGain = null;
       let gateGain = null;
-      let noiseGateGain = null;
       let masterGain = null;
       let compressor = null;
       let analyser = null;
@@ -873,8 +872,19 @@
               opt.textContent = d.label || `ไมโครโฟน ${idx + 1}`;
               inputSelect.appendChild(opt);
             });
-            if ([...inputSelect.options].some((o) => o.value === prevIn)) {
+
+            // Prefer the phone/PC built-in mic over Bluetooth mic so the phone acts as the mic
+            const activeTrackLabel = micStream && micStream.getAudioTracks()[0] ? micStream.getAudioTracks()[0].label : '';
+            const phoneMic = inputs.find((d) => !btRegex.test(d.label || '') && /built-in|internal|phone|microphone|mic|default/i.test(d.label || ''))
+              || inputs.find((d) => !btRegex.test(d.label || ''));
+
+            if (prevIn && [...inputSelect.options].some((o) => o.value === prevIn)) {
               inputSelect.value = prevIn;
+            } else if (phoneMic) {
+              inputSelect.value = phoneMic.deviceId;
+              if (isInitialized && btRegex.test(activeTrackLabel)) {
+                await startMicStream(phoneMic.deviceId);
+              }
             }
             deviceSelects.style.display = 'flex';
           }
@@ -890,13 +900,8 @@
             });
             if ([...outputSelect.options].some((o) => o.value === prevOut)) {
               outputSelect.value = prevOut;
-            } else {
-              const btOut = outputs.find((d) => btRegex.test(d.label || ''));
-              if (btOut) {
-                outputSelect.value = btOut.deviceId;
-                if (isInitialized) await routeOutputTo(btOut.deviceId);
-              }
             }
+            // Note: Keep ctx.destination as default output on mobile so voice always plays like music/beep
             outputGroup.style.display = 'flex';
           }
 
@@ -1011,9 +1016,6 @@
           gateGain = ctx.createGain();
           gateGain.gain.value = 0;
 
-          noiseGateGain = ctx.createGain();
-          noiseGateGain.gain.value = 1.0;
-
           masterGain = ctx.createGain();
           masterGain.gain.value = Number(volSlider.value) / 100;
 
@@ -1036,8 +1038,7 @@
           applyEffect(currentEffectId);
 
           masterGain.connect(analyser);
-          analyser.connect(noiseGateGain);
-          noiseGateGain.connect(compressor);
+          analyser.connect(compressor);
           compressor.connect(ctx.destination);
           usingCustomSink = false;
 
@@ -1110,12 +1111,6 @@
             const rms = Math.sqrt(sum / data.length);
             const pct = Math.min(100, Math.round(rms * 280));
             vuFill.style.width = pct + '%';
-
-            // Gentle automatic noise/echo gate when idle between words
-            if (noiseGateGain && ctx) {
-              const targetGate = rms > 0.008 ? 1.0 : 0.25;
-              noiseGateGain.gain.setTargetAtTime(targetGate, ctx.currentTime, rms > 0.008 ? 0.006 : 0.12);
-            }
           }
           vuRaf = requestAnimationFrame(tick);
         };
