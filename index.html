@@ -1,0 +1,1164 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0b0f19" />
+  <title>Bluetooth Mic System — ไมโครโฟนผ่านมือถือและคอมพิวเตอร์</title>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #131b2e;
+      --border: #24304d;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-glow: rgba(56, 189, 248, 0.25);
+      --green: #10b981;
+      --green-bg: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --red: #ef4444;
+      --red-bg: rgba(239, 68, 68, 0.16);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Thai", sans-serif;
+      background: radial-gradient(circle at top, #141e36 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      justify-content: center;
+      padding: 16px 14px 36px;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 480px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    header {
+      text-align: center;
+      padding-top: 4px;
+    }
+
+    header h1 {
+      margin: 0;
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    header p {
+      margin: 4px 0 0;
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 14px 16px;
+    }
+
+    .alert {
+      display: none;
+      border-radius: 14px;
+      padding: 12px 14px;
+      font-size: 0.84rem;
+      line-height: 1.45;
+      background: var(--red-bg);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+    }
+
+    .alert.show {
+      display: block;
+    }
+
+    /* Bluetooth & Device Selection */
+    .bt-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .bt-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      background: var(--muted);
+      box-shadow: 0 0 0 4px rgba(148, 163, 184, 0.15);
+    }
+
+    .bt-dot.connected {
+      background: var(--green);
+      box-shadow: 0 0 0 4px rgba(16, 185, 129, 0.2);
+    }
+
+    .bt-dot.warning {
+      background: var(--amber);
+      box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.2);
+    }
+
+    .bt-text {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .bt-title {
+      font-size: 0.9rem;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bt-sub {
+      font-size: 0.76rem;
+      color: var(--muted);
+      margin-top: 2px;
+      line-height: 1.4;
+    }
+
+    .device-selects {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .select-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .select-group label {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    select {
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0e1526;
+      color: var(--text);
+      font-size: 0.82rem;
+      outline: none;
+    }
+
+    select:focus {
+      border-color: var(--primary);
+    }
+
+    .bt-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+
+    .btn-sm {
+      flex: 1;
+      min-width: 120px;
+      padding: 9px 12px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: #1a243d;
+      color: var(--text);
+      font-size: 0.8rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.1s, background 0.15s;
+    }
+
+    .btn-sm:active {
+      transform: scale(0.97);
+    }
+
+    .btn-sm.confirm-active {
+      background: var(--green-bg);
+      border-color: rgba(16, 185, 129, 0.5);
+      color: #6ee7b7;
+    }
+
+    /* Main Mic Control */
+    .mic-panel {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 22px 16px 18px;
+      gap: 16px;
+    }
+
+    .mic-btn-wrap {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .mic-pulse {
+      position: absolute;
+      width: 136px;
+      height: 136px;
+      border-radius: 50%;
+      background: var(--green);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .mic-btn-wrap.live .mic-pulse {
+      animation: pulse 1.8s infinite ease-out;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(0.92); opacity: 0.45; }
+      100% { transform: scale(1.38); opacity: 0; }
+    }
+
+    .mic-btn {
+      position: relative;
+      width: 128px;
+      height: 128px;
+      border-radius: 50%;
+      border: 3px solid var(--border);
+      background: linear-gradient(145deg, #1b253f, #111829);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      cursor: pointer;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+      transition: all 0.2s ease;
+    }
+
+    .mic-btn:active {
+      transform: scale(0.95);
+    }
+
+    .mic-btn.ready {
+      border-color: var(--primary);
+      box-shadow: 0 0 24px var(--primary-glow);
+    }
+
+    .mic-btn.live {
+      background: linear-gradient(145deg, #10b981, #059669);
+      border-color: #6ee7b7;
+      color: #ffffff;
+      box-shadow: 0 0 32px rgba(16, 185, 129, 0.45);
+    }
+
+    .mic-btn svg {
+      width: 38px;
+      height: 38px;
+    }
+
+    .mic-btn span {
+      font-size: 0.85rem;
+      font-weight: 700;
+    }
+
+    .mic-status-label {
+      font-size: 0.85rem;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .mic-status-label strong {
+      color: var(--text);
+    }
+
+    /* VU Meter */
+    .vu-wrap {
+      width: 100%;
+    }
+
+    .vu-bar-bg {
+      width: 100%;
+      height: 10px;
+      border-radius: 999px;
+      background: #0b101d;
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .vu-bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #10b981 0%, #38bdf8 65%, #f59e0b 85%, #ef4444 100%);
+      transition: width 0.06s linear;
+    }
+
+    /* Volume & Echo Toggle */
+    .vol-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .vol-value {
+      color: var(--primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      height: 8px;
+      border-radius: 999px;
+      background: #0b101d;
+      outline: none;
+      -webkit-appearance: none;
+      appearance: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--primary);
+      border: 3px solid #ffffff;
+      cursor: pointer;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+    }
+
+    .toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 0.82rem;
+    }
+
+    .toggle-row small {
+      display: block;
+      color: var(--muted);
+      font-size: 0.72rem;
+      margin-top: 2px;
+    }
+
+    .switch {
+      position: relative;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .slider {
+      position: absolute;
+      inset: 0;
+      background: #24304d;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: 0.2s;
+    }
+
+    .slider::before {
+      content: "";
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      left: 3px;
+      top: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: 0.2s;
+    }
+
+    .switch input:checked + .slider {
+      background: var(--primary);
+    }
+
+    .switch input:checked + .slider::before {
+      transform: translateX(20px);
+    }
+
+    /* 5 Effects List */
+    .section-title {
+      font-size: 0.92rem;
+      font-weight: 700;
+      margin: 0 0 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .section-title span {
+      font-size: 0.76rem;
+      font-weight: 500;
+      color: var(--primary);
+    }
+
+    .effects-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .fx-btn {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: 13px;
+      border: 1px solid var(--border);
+      background: #162038;
+      color: var(--text);
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .fx-btn:active {
+      transform: scale(0.98);
+    }
+
+    .fx-btn.active {
+      background: rgba(56, 189, 248, 0.16);
+      border-color: var(--primary);
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.18);
+    }
+
+    .fx-icon {
+      font-size: 1.35rem;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    .fx-meta {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .fx-name {
+      font-size: 0.88rem;
+      font-weight: 600;
+    }
+
+    .fx-desc {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .tip {
+      text-align: center;
+      font-size: 0.75rem;
+      color: var(--muted);
+      line-height: 1.5;
+      padding: 0 6px;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header>
+      <h1>🎙️ ไมโครโฟน Bluetooth</h1>
+      <p>ใช้มือถือหรือคอมพิวเตอร์เป็นไมค์ออกลำโพง Bluetooth</p>
+    </header>
+
+    <div id="httpsAlert" class="alert">
+      <strong>⚠️ ต้องเปิดผ่าน HTTPS หรือ localhost:</strong> เบราว์เซอร์ไม่อนุญาตให้ใช้ไมโครโฟนผ่าน HTTP ธรรมดา กรุณาเปิดผ่าน <code>https://</code> หรือ <code>http://localhost</code>
+    </div>
+
+    <!-- Bluetooth & Device Routing Card -->
+    <section class="card">
+      <div class="bt-row">
+        <div id="btDot" class="bt-dot"></div>
+        <div class="bt-text">
+          <div id="btTitle" class="bt-title">กำลังตรวจสอบการเชื่อมต่อ Bluetooth...</div>
+          <div id="btSub" class="bt-sub">กรุณาเชื่อมต่อลำโพง Bluetooth กับเครื่องไว้ แล้วกดปุ่มไมค์เพื่อเริ่มพูด</div>
+        </div>
+      </div>
+
+      <div id="deviceSelects" class="device-selects" style="display: none;">
+        <div class="select-group">
+          <label for="inputSelect">🎤 ไมโครโฟน (Input)</label>
+          <select id="inputSelect"></select>
+        </div>
+        <div id="outputGroup" class="select-group" style="display: none;">
+          <label for="outputSelect">🔊 ลำโพงปลายทาง (Output — เฉพาะเบราว์เซอร์ที่รองรับ)</label>
+          <select id="outputSelect"></select>
+        </div>
+      </div>
+
+      <div class="bt-actions">
+        <button id="testBeepBtn" class="btn-sm" type="button">🔔 ทดสอบเสียงออกลำโพง</button>
+        <button id="refreshBtBtn" class="btn-sm" type="button">🔄 ตรวจจับ Bluetooth ใหม่</button>
+      </div>
+    </section>
+
+    <!-- Main Mic Control Card -->
+    <section class="card mic-panel">
+      <div id="micWrap" class="mic-btn-wrap">
+        <div class="mic-pulse"></div>
+        <button id="micBtn" class="mic-btn" type="button" aria-label="เปิดหรือปิดไมโครโฟน">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <line x1="12" x2="12" y1="19" y2="22"/>
+          </svg>
+          <span id="micBtnText">กดเพื่อพูด</span>
+        </button>
+      </div>
+
+      <div id="micStatus" class="mic-status-label">
+        แตะปุ่มเพื่อเปิดไมโครโฟนและตรวจจับลำโพง Bluetooth
+      </div>
+
+      <div class="vu-wrap">
+        <div class="vu-bar-bg">
+          <div id="vuFill" class="vu-bar-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Volume & Echo Control Card -->
+    <section class="card">
+      <div class="vol-header">
+        <span>🔊 ระดับเสียงไมค์</span>
+        <span id="volValue" class="vol-value">100%</span>
+      </div>
+      <input id="volSlider" type="range" min="0" max="150" value="100" step="1" />
+
+      <div class="toggle-row">
+        <div>
+          <strong>โหมดลดเสียงหอน (Echo Cancel)</strong>
+          <small>ปิดไว้จะออกลำโพง Bluetooth ดังเต็มที่ (เปิดเมื่ออยู่ใกล้ลำโพงมาก)</small>
+        </div>
+        <label class="switch">
+          <input id="echoToggle" type="checkbox" />
+          <span class="slider"></span>
+        </label>
+      </div>
+    </section>
+
+    <!-- 5 Practical Voice Effects Card -->
+    <section class="card">
+      <div class="section-title">
+        🎛️ รูปแบบเสียง (5 แบบใช้งานจริง)
+        <span id="activeFxLabel">Normal (เสียงปกติ)</span>
+      </div>
+      <div id="effectsList" class="effects-list"></div>
+    </section>
+
+    <p class="tip">
+      💡 หมายเหตุ: เบราว์เซอร์บนมือถือ (iOS/Android) ไม่อนุญาตให้เว็บไซต์อ่านรายชื่อ Bluetooth ของระบบได้โดยตรง จนกว่าจะกดอนุญาตไมโครโฟน หรือใช้ปุ่ม <strong>🔔 ทดสอบเสียงออกลำโพง</strong> เพื่อเช็กว่าเสียงออกลำโพง Bluetooth แล้ว
+    </p>
+
+    <audio id="outAudio" autoplay playsinline style="display:none;"></audio>
+  </main>
+
+  <script>
+    (() => {
+      const EFFECTS = [
+        { id: 'normal',    icon: '🎤', name: 'Normal (เสียงปกติ)',       desc: 'เสียงพูดธรรมชาติ ชัดเจน ดีเลย์ต่ำสุด' },
+        { id: 'mc',        icon: '📢', name: 'MC / ประกาศ',              desc: 'ตัดเสียงรบกวนย่านต่ำ ดันเสียงพูดให้คมชัด' },
+        { id: 'bass',      icon: '🔊', name: 'Warm Bass (ทุ้มนุ่ม)',     desc: 'เพิ่มความทุ้มอุ่น ลดเสียงแหลมบาดหู' },
+        { id: 'echo',      icon: '🏛️', name: 'Hall Echo (เสียงก้อง)',   desc: 'เพิ่มมิติเสียงก้องนุ่มๆ พูดฟังรู้เรื่อง' },
+        { id: 'megaphone', icon: '📣', name: 'Megaphone (โทรโข่ง)',     desc: 'บีบย่านเสียงกลางให้พุ่งไกล ชัดเจน' }
+      ];
+
+      const httpsAlert = document.getElementById('httpsAlert');
+      const btDot = document.getElementById('btDot');
+      const btTitle = document.getElementById('btTitle');
+      const btSub = document.getElementById('btSub');
+      const deviceSelects = document.getElementById('deviceSelects');
+      const inputSelect = document.getElementById('inputSelect');
+      const outputGroup = document.getElementById('outputGroup');
+      const outputSelect = document.getElementById('outputSelect');
+      const testBeepBtn = document.getElementById('testBeepBtn');
+      const refreshBtBtn = document.getElementById('refreshBtBtn');
+      const micWrap = document.getElementById('micWrap');
+      const micBtn = document.getElementById('micBtn');
+      const micBtnText = document.getElementById('micBtnText');
+      const micStatus = document.getElementById('micStatus');
+      const vuFill = document.getElementById('vuFill');
+      const volSlider = document.getElementById('volSlider');
+      const volValue = document.getElementById('volValue');
+      const echoToggle = document.getElementById('echoToggle');
+      const effectsList = document.getElementById('effectsList');
+      const activeFxLabel = document.getElementById('activeFxLabel');
+      const outAudio = document.getElementById('outAudio');
+
+      const supportsSetSinkId = typeof outAudio.setSinkId === 'function';
+
+      let ctx = null;
+      let micStream = null;
+      let sourceNode = null;
+      let gateGain = null;
+      let masterGain = null;
+      let compressor = null;
+      let analyser = null;
+      let mediaDest = null;
+      let usingCustomSink = false;
+      let effectNodes = [];
+
+      let isInitialized = false;
+      let isInitializing = false;
+      let isMicLive = false;
+      let currentEffectId = 'normal';
+      let wakeLock = null;
+      let vuRaf = null;
+
+      if (!window.isSecureContext) {
+        httpsAlert.classList.add('show');
+      }
+
+      function renderEffects() {
+        effectsList.innerHTML = '';
+        EFFECTS.forEach((fx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'fx-btn' + (fx.id === currentEffectId ? ' active' : '');
+          btn.dataset.id = fx.id;
+          btn.innerHTML = `
+            <span class="fx-icon">${fx.icon}</span>
+            <span class="fx-meta">
+              <div class="fx-name">${fx.name}</div>
+              <div class="fx-desc">${fx.desc}</div>
+            </span>
+          `;
+          btn.addEventListener('click', () => selectEffect(fx.id));
+          effectsList.appendChild(btn);
+        });
+      }
+
+      function updateEffectButtonsUI() {
+        document.querySelectorAll('.fx-btn').forEach((btn) => {
+          btn.classList.toggle('active', btn.dataset.id === currentEffectId);
+        });
+        const fx = EFFECTS.find((e) => e.id === currentEffectId);
+        if (fx) activeFxLabel.textContent = fx.name;
+      }
+
+      function makeDistortionCurve(amount) {
+        const k = typeof amount === 'number' ? amount : 25;
+        const nSamples = 44100;
+        const curve = new Float32Array(nSamples);
+        const deg = Math.PI / 180;
+        for (let i = 0; i < nSamples; ++i) {
+          const x = (i * 2) / nSamples - 1;
+          curve[i] = ((3 + k) * x * 20 * deg) / (Math.PI + k * Math.abs(x));
+        }
+        return curve;
+      }
+
+      function cleanupCurrentEffect() {
+        if (gateGain) {
+          try { gateGain.disconnect(); } catch (_) {}
+        }
+        effectNodes.forEach((node) => {
+          try { node.disconnect(); } catch (_) {}
+        });
+        effectNodes = [];
+      }
+
+      function applyEffect(effectId) {
+        if (!ctx || !gateGain || !masterGain) return;
+        cleanupCurrentEffect();
+
+        const track = (...nodes) => {
+          effectNodes.push(...nodes);
+          return nodes;
+        };
+
+        switch (effectId) {
+          case 'normal': {
+            gateGain.connect(masterGain);
+            break;
+          }
+          case 'mc': {
+            const hp = ctx.createBiquadFilter();
+            hp.type = 'highpass';
+            hp.frequency.value = 100;
+
+            const low = ctx.createBiquadFilter();
+            low.type = 'lowshelf';
+            low.frequency.value = 180;
+            low.gain.value = 2.5;
+
+            const presence = ctx.createBiquadFilter();
+            presence.type = 'peaking';
+            presence.frequency.value = 2800;
+            presence.Q.value = 1.1;
+            presence.gain.value = 4.5;
+
+            gateGain.connect(hp);
+            hp.connect(low);
+            low.connect(presence);
+            presence.connect(masterGain);
+            track(hp, low, presence);
+            break;
+          }
+          case 'bass': {
+            const low = ctx.createBiquadFilter();
+            low.type = 'lowshelf';
+            low.frequency.value = 175;
+            low.gain.value = 8.5;
+
+            const high = ctx.createBiquadFilter();
+            high.type = 'highshelf';
+            high.frequency.value = 4000;
+            high.gain.value = -4.5;
+
+            gateGain.connect(low);
+            low.connect(high);
+            high.connect(masterGain);
+            track(low, high);
+            break;
+          }
+          case 'echo': {
+            const dry = ctx.createGain();
+            dry.gain.value = 0.92;
+
+            const delay = ctx.createDelay(1.0);
+            delay.delayTime.value = 0.24;
+
+            const feedback = ctx.createGain();
+            feedback.gain.value = 0.32;
+
+            const damp = ctx.createBiquadFilter();
+            damp.type = 'lowpass';
+            damp.frequency.value = 2200;
+
+            const wet = ctx.createGain();
+            wet.gain.value = 0.38;
+
+            gateGain.connect(dry);
+            dry.connect(masterGain);
+
+            gateGain.connect(delay);
+            delay.connect(damp);
+            damp.connect(feedback);
+            feedback.connect(delay);
+            damp.connect(wet);
+            wet.connect(masterGain);
+
+            track(dry, delay, feedback, damp, wet);
+            break;
+          }
+          case 'megaphone': {
+            const hp = ctx.createBiquadFilter();
+            hp.type = 'highpass';
+            hp.frequency.value = 500;
+
+            const lp = ctx.createBiquadFilter();
+            lp.type = 'lowpass';
+            lp.frequency.value = 2600;
+
+            const shaper = ctx.createWaveShaper();
+            shaper.curve = makeDistortionCurve(22);
+            shaper.oversample = '2x';
+
+            const trim = ctx.createGain();
+            trim.gain.value = 0.78;
+
+            gateGain.connect(hp);
+            hp.connect(lp);
+            lp.connect(shaper);
+            shaper.connect(trim);
+            trim.connect(masterGain);
+            track(hp, lp, shaper, trim);
+            break;
+          }
+        }
+      }
+
+      function selectEffect(effectId) {
+        currentEffectId = effectId;
+        updateEffectButtonsUI();
+        if (isInitialized) {
+          applyEffect(effectId);
+        }
+      }
+
+      function setBtUI(state, title, sub) {
+        btDot.className = 'bt-dot ' + (state === 'connected' ? 'connected' : state === 'warning' ? 'warning' : '');
+        btTitle.textContent = title;
+        btSub.textContent = sub;
+      }
+
+      async function routeOutputTo(deviceId) {
+        if (!ctx || !analyser) return;
+
+        // Default path: direct ctx.destination (most reliable & lowest latency on Android/iOS/Desktop)
+        if (!supportsSetSinkId || !deviceId || deviceId === 'default') {
+          if (usingCustomSink) {
+            try { analyser.disconnect(); } catch (_) {}
+            try { outAudio.pause(); outAudio.srcObject = null; } catch (_) {}
+            analyser.connect(ctx.destination);
+            usingCustomSink = false;
+          }
+          return;
+        }
+
+        // Custom speaker selected (Desktop Chrome/Edge or supported Android)
+        try {
+          if (!mediaDest) {
+            mediaDest = ctx.createMediaStreamDestination();
+          }
+          if (!usingCustomSink) {
+            try { analyser.disconnect(); } catch (_) {}
+            analyser.connect(mediaDest);
+            outAudio.srcObject = mediaDest.stream;
+            usingCustomSink = true;
+          }
+          await outAudio.setSinkId(deviceId);
+          await outAudio.play();
+        } catch (err) {
+          console.warn('Custom sink fallback to ctx.destination:', err);
+          try { analyser.disconnect(); } catch (_) {}
+          analyser.connect(ctx.destination);
+          usingCustomSink = false;
+        }
+      }
+
+      async function refreshDevices() {
+        if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
+          setBtUI('warning', 'เบราว์เซอร์ไม่รองรับการตรวจรายชื่ออุปกรณ์', 'กด "ทดสอบเสียงออกลำโพง" เพื่อเช็กว่าเสียงออก Bluetooth แล้ว');
+          return;
+        }
+
+        try {
+          const devices = await navigator.mediaDevices.enumerateDevices();
+          const inputs = devices.filter((d) => d.kind === 'audioinput');
+          const outputs = devices.filter((d) => d.kind === 'audiooutput');
+          const btRegex = /bluetooth|bt\b|speaker|headset|earbuds|airpods|jbl|sony|marshall|bose|anker|soundcore|wireless|hands-free/i;
+
+          const hasLabels = devices.some((d) => d.label && d.label.trim() !== '');
+
+          if (hasLabels && inputs.length > 0) {
+            const prevIn = inputSelect.value;
+            inputSelect.innerHTML = '';
+            inputs.forEach((d, idx) => {
+              const opt = document.createElement('option');
+              opt.value = d.deviceId;
+              opt.textContent = d.label || `ไมโครโฟน ${idx + 1}`;
+              inputSelect.appendChild(opt);
+            });
+            if ([...inputSelect.options].some((o) => o.value === prevIn)) {
+              inputSelect.value = prevIn;
+            }
+            deviceSelects.style.display = 'flex';
+          }
+
+          if (supportsSetSinkId && hasLabels && outputs.length > 0) {
+            const prevOut = outputSelect.value;
+            outputSelect.innerHTML = '';
+            outputs.forEach((d, idx) => {
+              const opt = document.createElement('option');
+              opt.value = d.deviceId;
+              opt.textContent = d.label || `ลำโพง ${idx + 1}`;
+              outputSelect.appendChild(opt);
+            });
+            if ([...outputSelect.options].some((o) => o.value === prevOut)) {
+              outputSelect.value = prevOut;
+            } else {
+              const btOut = outputs.find((d) => btRegex.test(d.label || ''));
+              if (btOut) {
+                outputSelect.value = btOut.deviceId;
+                if (isInitialized) await routeOutputTo(btOut.deviceId);
+              }
+            }
+            outputGroup.style.display = 'flex';
+          }
+
+          const matchedOut = outputs.find((d) => btRegex.test(d.label || ''));
+          const matchedIn = inputs.find((d) => btRegex.test(d.label || ''));
+          const detected = matchedOut || matchedIn;
+
+          if (detected) {
+            setBtUI('connected', `เชื่อมต่อ Bluetooth แล้ว: ${detected.label}`, 'พร้อมใช้งาน! กดปุ่มไมค์ด้านล่างเพื่อพูดได้เลย');
+          } else if (!hasLabels) {
+            setBtUI(
+              'warning',
+              'รอสิทธิ์ไมค์เพื่อตรวจสอบอุปกรณ์ Bluetooth',
+              'แตะปุ่มไมค์ด้านล่างเพื่อเริ่มใช้งาน (ระบบจะส่งเสียงออกลำโพง Bluetooth ที่เครื่องต่ออยู่ให้อัตโนมัติ)'
+            );
+          } else {
+            setBtUI(
+              'warning',
+              'ไม่พบชื่อลำโพง Bluetooth ในรายการเว็บ',
+              'หากมือถือ/คอมต่อ Bluetooth อยู่แล้ว เสียงจะออกลำโพงอัตโนมัติ — ลองกด "🔔 ทดสอบเสียง" เพื่อเช็กได้ทันที'
+            );
+          }
+        } catch (_) {
+          setBtUI('warning', 'ตรวจสอบอุปกรณ์ไม่สำเร็จ', 'กดทดสอบเสียงออกลำโพงเพื่อเช็กการใช้งาน');
+        }
+      }
+
+      async function requestWakeLock() {
+        if ('wakeLock' in navigator) {
+          try {
+            wakeLock = await navigator.wakeLock.request('screen');
+          } catch (_) {}
+        }
+      }
+
+      function releaseWakeLock() {
+        if (wakeLock) {
+          try { wakeLock.release(); } catch (_) {}
+          wakeLock = null;
+        }
+      }
+
+      async function startMicStream(deviceId) {
+        if (micStream) {
+          micStream.getTracks().forEach((t) => t.stop());
+        }
+
+        const useEcho = echoToggle.checked;
+        const audioConstraints = {
+          echoCancellation: useEcho,
+          noiseSuppression: useEcho,
+          autoGainControl: true
+        };
+        if (deviceId) {
+          audioConstraints.deviceId = { exact: deviceId };
+        }
+
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+
+        const audioTrack = micStream.getAudioTracks()[0];
+        if (audioTrack) {
+          audioTrack.addEventListener('ended', () => {
+            isInitialized = false;
+            setMicLive(false);
+            micBtnText.textContent = 'เชื่อมต่อใหม่';
+            micStatus.innerHTML = '<strong>⚠️ ไมโครโฟนถูกตัดการเชื่อมต่อ</strong> แตะเพื่อเปิดใหม่อีกครั้ง';
+          });
+        }
+
+        if (sourceNode) {
+          try { sourceNode.disconnect(); } catch (_) {}
+        }
+        sourceNode = ctx.createMediaStreamSource(micStream);
+        sourceNode.connect(gateGain);
+      }
+
+      async function initAudio() {
+        if (isInitializing) return false;
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          alert('เบราว์เซอร์นี้ไม่รองรับการใช้ไมโครโฟน หรือไม่ได้เปิดผ่าน HTTPS');
+          return false;
+        }
+
+        isInitializing = true;
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (!ctx) {
+            ctx = new AudioCtx({ latencyHint: 'interactive' });
+          }
+          if (ctx.state !== 'running') {
+            await ctx.resume();
+          }
+
+          gateGain = ctx.createGain();
+          gateGain.gain.value = 0;
+
+          masterGain = ctx.createGain();
+          masterGain.gain.value = Number(volSlider.value) / 100;
+
+          compressor = ctx.createDynamicsCompressor();
+          compressor.threshold.value = -12;
+          compressor.knee.value = 18;
+          compressor.ratio.value = 8;
+          compressor.attack.value = 0.003;
+          compressor.release.value = 0.15;
+
+          analyser = ctx.createAnalyser();
+          analyser.fftSize = 256;
+
+          await startMicStream(inputSelect.value || undefined);
+          applyEffect(currentEffectId);
+
+          masterGain.connect(compressor);
+          compressor.connect(analyser);
+          analyser.connect(ctx.destination);
+          usingCustomSink = false;
+
+          isInitialized = true;
+          await refreshDevices();
+          startVUMeter();
+          return true;
+        } catch (err) {
+          console.error(err);
+          micStatus.innerHTML = '<strong>❌ เปิดไมโครโฟนไม่สำเร็จ</strong> กรุณาอนุญาตการใช้ไมค์ในเบราว์เซอร์และตรวจสอบว่าเปิดผ่าน HTTPS';
+          return false;
+        } finally {
+          isInitializing = false;
+        }
+      }
+
+      async function toggleMic() {
+        if (isInitializing) return;
+        if (!isInitialized) {
+          micStatus.textContent = 'กำลังเชื่อมต่อไมโครโฟน...';
+          const ok = await initAudio();
+          if (!ok) return;
+          setMicLive(true);
+          return;
+        }
+
+        if (ctx && ctx.state !== 'running') {
+          await ctx.resume();
+        }
+        setMicLive(!isMicLive);
+      }
+
+      function setMicLive(live) {
+        isMicLive = live;
+        const now = ctx ? ctx.currentTime : 0;
+
+        if (gateGain && ctx) {
+          gateGain.gain.cancelScheduledValues(now);
+          gateGain.gain.setTargetAtTime(live ? 1 : 0, now, 0.015);
+        }
+
+        micWrap.classList.toggle('live', live);
+        micBtn.classList.toggle('live', live);
+        micBtn.classList.toggle('ready', !live && isInitialized);
+
+        if (live) {
+          micBtnText.textContent = 'กำลังพูด (ปิด)';
+          micStatus.innerHTML = '<strong>🟢 ไมค์เปิดอยู่</strong> — พูดใส่ไมค์ได้เลย';
+          requestWakeLock();
+        } else {
+          micBtnText.textContent = 'เปิดไมค์';
+          micStatus.innerHTML = '<strong>⚪ ปิดไมค์อยู่</strong> — แตะเพื่อเปิดพูด';
+          vuFill.style.width = '0%';
+          releaseWakeLock();
+        }
+      }
+
+      function startVUMeter() {
+        if (vuRaf) cancelAnimationFrame(vuRaf);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+
+        const tick = () => {
+          if (isMicLive && analyser) {
+            analyser.getByteTimeDomainData(data);
+            let sum = 0;
+            for (let i = 0; i < data.length; i++) {
+              const v = (data[i] - 128) / 128;
+              sum += v * v;
+            }
+            const rms = Math.sqrt(sum / data.length);
+            const pct = Math.min(100, Math.round(rms * 280));
+            vuFill.style.width = pct + '%';
+          }
+          vuRaf = requestAnimationFrame(tick);
+        };
+        tick();
+      }
+
+      async function playTestBeep() {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!ctx) ctx = new AudioCtx({ latencyHint: 'interactive' });
+        if (ctx.state !== 'running') await ctx.resume();
+
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.setValueAtTime(659.25, now + 0.12);
+
+        gain.gain.setValueAtTime(0.001, now);
+        gain.gain.exponentialRampToValueAtTime(0.25, now + 0.03);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+
+        osc.connect(gain);
+        if (usingCustomSink && mediaDest) {
+          gain.connect(mediaDest);
+        } else {
+          gain.connect(ctx.destination);
+        }
+        osc.start(now);
+        osc.stop(now + 0.35);
+      }
+
+      micBtn.addEventListener('click', toggleMic);
+      testBeepBtn.addEventListener('click', playTestBeep);
+      refreshBtBtn.addEventListener('click', refreshDevices);
+
+      inputSelect.addEventListener('change', async () => {
+        if (isInitialized && inputSelect.value) {
+          await startMicStream(inputSelect.value);
+        }
+      });
+
+      outputSelect.addEventListener('change', async () => {
+        if (isInitialized && outputSelect.value) {
+          await routeOutputTo(outputSelect.value);
+          refreshDevices();
+        }
+      });
+
+      echoToggle.addEventListener('change', async () => {
+        if (isInitialized) {
+          await startMicStream(inputSelect.value || undefined);
+        }
+      });
+
+      volSlider.addEventListener('input', () => {
+        const val = Number(volSlider.value);
+        volValue.textContent = val + '%';
+        if (masterGain && ctx) {
+          masterGain.gain.setTargetAtTime(val / 100, ctx.currentTime, 0.02);
+        }
+      });
+
+      if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+        navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
+      }
+
+      document.addEventListener('visibilitychange', async () => {
+        if (document.visibilityState === 'visible' && isMicLive) {
+          if (ctx && ctx.state !== 'running') {
+            try { await ctx.resume(); } catch (_) {}
+          }
+          requestWakeLock();
+        }
+      });
+
+      // Auto-check Bluetooth devices immediately on load
+      renderEffects();
+      refreshDevices();
+    })();
+  </script>
+</body>
+</html>
