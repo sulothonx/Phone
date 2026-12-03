@@ -548,17 +548,17 @@
     <section class="card">
       <div class="vol-header">
         <span>🔊 ระดับเสียงไมค์</span>
-        <span id="volValue" class="vol-value">100%</span>
+        <span id="volValue" class="vol-value">160%</span>
       </div>
-      <input id="volSlider" type="range" min="0" max="150" value="100" step="1" />
+      <input id="volSlider" type="range" min="0" max="250" value="160" step="1" />
 
       <div class="toggle-row">
         <div>
-          <strong>โหมดลดเสียงหอน (Echo Cancel)</strong>
-          <small>ปิดไว้จะออกลำโพง Bluetooth ดังเต็มที่ (เปิดเมื่ออยู่ใกล้ลำโพงมาก)</small>
+          <strong>ลดเสียงสะท้อน / เสียงหอนอัตโนมัติ</strong>
+          <small>เปิดไว้เพื่อตัดเสียงสะท้อนจากลำโพงและกันเสียงหอน (แนะนำ)</small>
         </div>
         <label class="switch">
-          <input id="echoToggle" type="checkbox" />
+          <input id="echoToggle" type="checkbox" checked />
           <span class="slider"></span>
         </label>
       </div>
@@ -617,7 +617,11 @@
       let ctx = null;
       let micStream = null;
       let sourceNode = null;
+      let preHpFilter = null;
+      let preLpFilter = null;
+      let preGain = null;
       let gateGain = null;
+      let noiseGateGain = null;
       let masterGain = null;
       let compressor = null;
       let analyser = null;
@@ -965,7 +969,7 @@
           try { sourceNode.disconnect(); } catch (_) {}
         }
         sourceNode = ctx.createMediaStreamSource(micStream);
-        sourceNode.connect(gateGain);
+        sourceNode.connect(preHpFilter);
       }
 
       async function initAudio() {
@@ -985,26 +989,46 @@
             await ctx.resume();
           }
 
+          // Anti-feedback pre-conditioning chain (cuts sub-rumble & piercing high howl)
+          preHpFilter = ctx.createBiquadFilter();
+          preHpFilter.type = 'highpass';
+          preHpFilter.frequency.value = 110;
+
+          preLpFilter = ctx.createBiquadFilter();
+          preLpFilter.type = 'lowpass';
+          preLpFilter.frequency.value = 7200;
+
+          preGain = ctx.createGain();
+          preGain.gain.value = 2.0; // Clean pre-amp boost
+
           gateGain = ctx.createGain();
           gateGain.gain.value = 0;
+
+          noiseGateGain = ctx.createGain();
+          noiseGateGain.gain.value = 1.0;
 
           masterGain = ctx.createGain();
           masterGain.gain.value = Number(volSlider.value) / 100;
 
           compressor = ctx.createDynamicsCompressor();
-          compressor.threshold.value = -12;
-          compressor.knee.value = 18;
-          compressor.ratio.value = 8;
-          compressor.attack.value = 0.003;
-          compressor.release.value = 0.15;
+          compressor.threshold.value = -14;
+          compressor.knee.value = 12;
+          compressor.ratio.value = 10;
+          compressor.attack.value = 0.002;
+          compressor.release.value = 0.12;
 
           analyser = ctx.createAnalyser();
           analyser.fftSize = 256;
 
+          preHpFilter.connect(preLpFilter);
+          preLpFilter.connect(preGain);
+          preGain.connect(gateGain);
+
           await startMicStream(inputSelect.value || undefined);
           applyEffect(currentEffectId);
 
-          masterGain.connect(compressor);
+          masterGain.connect(noiseGateGain);
+          noiseGateGain.connect(compressor);
           compressor.connect(analyser);
           analyser.connect(ctx.destination);
           usingCustomSink = false;
@@ -1078,6 +1102,12 @@
             const rms = Math.sqrt(sum / data.length);
             const pct = Math.min(100, Math.round(rms * 280));
             vuFill.style.width = pct + '%';
+
+            // Gentle automatic noise/echo gate when idle between words
+            if (noiseGateGain && ctx) {
+              const targetGate = rms > 0.007 ? 1.0 : 0.35;
+              noiseGateGain.gain.setTargetAtTime(targetGate, ctx.currentTime, rms > 0.007 ? 0.008 : 0.14);
+            }
           }
           vuRaf = requestAnimationFrame(tick);
         };
