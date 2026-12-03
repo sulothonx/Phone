@@ -577,7 +577,7 @@
       💡 หมายเหตุ: เบราว์เซอร์บนมือถือ (iOS/Android) ไม่อนุญาตให้เว็บไซต์อ่านรายชื่อ Bluetooth ของระบบได้โดยตรง จนกว่าจะกดอนุญาตไมโครโฟน หรือใช้ปุ่ม <strong>🔔 ทดสอบเสียงออกลำโพง</strong> เพื่อเช็กว่าเสียงออกลำโพง Bluetooth แล้ว
     </p>
 
-    <audio id="outAudio" autoplay playsinline style="display:none;"></audio>
+    <audio id="outAudio" playsinline style="display:none;"></audio>
   </main>
 
   <script>
@@ -634,7 +634,12 @@
       let isMicLive = false;
       let currentEffectId = 'normal';
       let wakeLock = null;
+      let wakeLockRequestSeq = 0;
       let vuRaf = null;
+      let micStreamChain = Promise.resolve();
+      let refreshPromise = null;
+      let refreshQueued = false;
+      let deviceChangeTimer = null;
 
       if (!window.isSecureContext) {
         httpsAlert.classList.add('show');
@@ -787,7 +792,7 @@
             shaper.oversample = '2x';
 
             const trim = ctx.createGain();
-            trim.gain.value = 0.78;
+            trim.gain.value = 2.6;
 
             gateGain.connect(hp);
             hp.connect(lp);
@@ -815,14 +820,14 @@
       }
 
       async function routeOutputTo(deviceId) {
-        if (!ctx || !compressor) return;
+        if (!ctx || !analyser) return;
 
         // Default path: direct ctx.destination (most reliable & lowest latency on Android/iOS/Desktop)
         if (!supportsSetSinkId || !deviceId || deviceId === 'default') {
           if (usingCustomSink) {
-            try { compressor.disconnect(); } catch (_) {}
+            try { analyser.disconnect(); } catch (_) {}
             try { outAudio.pause(); outAudio.srcObject = null; } catch (_) {}
-            compressor.connect(ctx.destination);
+            analyser.connect(ctx.destination);
             usingCustomSink = false;
           }
           return;
@@ -833,23 +838,52 @@
           if (!mediaDest) {
             mediaDest = ctx.createMediaStreamDestination();
           }
+          await outAudio.setSinkId(deviceId);
           if (!usingCustomSink) {
-            try { compressor.disconnect(); } catch (_) {}
-            compressor.connect(mediaDest);
-            outAudio.srcObject = mediaDest.stream;
+            try { analyser.disconnect(); } catch (_) {}
+            analyser.connect(mediaDest);
             usingCustomSink = true;
           }
-          await outAudio.setSinkId(deviceId);
+          if (outAudio.srcObject !== mediaDest.stream) {
+            outAudio.srcObject = mediaDest.stream;
+          }
           await outAudio.play();
         } catch (err) {
           console.warn('Custom sink fallback to ctx.destination:', err);
-          try { compressor.disconnect(); } catch (_) {}
-          compressor.connect(ctx.destination);
+          try { outAudio.pause(); outAudio.srcObject = null; } catch (_) {}
+          try { analyser.disconnect(); } catch (_) {}
+          analyser.connect(ctx.destination);
           usingCustomSink = false;
         }
       }
 
+      function debouncedRefreshDevices() {
+        if (deviceChangeTimer) clearTimeout(deviceChangeTimer);
+        deviceChangeTimer = setTimeout(() => {
+          deviceChangeTimer = null;
+          refreshDevices();
+        }, 250);
+      }
+
       async function refreshDevices() {
+        if (refreshPromise) {
+          refreshQueued = true;
+          return refreshPromise;
+        }
+        refreshPromise = (async () => {
+          do {
+            refreshQueued = false;
+            await refreshDevicesImpl();
+          } while (refreshQueued);
+        })();
+        try {
+          await refreshPromise;
+        } finally {
+          refreshPromise = null;
+        }
+      }
+
+      async function refreshDevicesImpl() {
         if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) {
           setBtUI('warning', 'เบราว์เซอร์ไม่รองรับการตรวจรายชื่ออุปกรณ์', 'กด "ทดสอบเสียงออกลำโพง" เพื่อเช็กว่าเสียงออก Bluetooth แล้ว');
           return;
@@ -859,7 +893,7 @@
           const devices = await navigator.mediaDevices.enumerateDevices();
           const inputs = devices.filter((d) => d.kind === 'audioinput');
           const outputs = devices.filter((d) => d.kind === 'audiooutput');
-          const btRegex = /bluetooth|bt\b|speaker|headset|earbuds|airpods|jbl|sony|marshall|bose|anker|soundcore|wireless|hands-free/i;
+          const btRegex = /bluetooth|bt\b|speaker|headset|earbuds|airpods|jbl|sony|marshall|bose|anker|soundcore|wireless|hands-free|npe|sr-56|megaphone/i;
 
           const hasLabels = devices.some((d) => d.label && d.label.trim() !== '');
 
@@ -878,7 +912,7 @@
             const phoneMic = inputs.find((d) => !btRegex.test(d.label || '') && /built-in|internal|phone|microphone|mic|default/i.test(d.label || ''))
               || inputs.find((d) => !btRegex.test(d.label || ''));
 
-            if (prevIn && [...inputSelect.options].some((o) => o.value === prevIn)) {
+            if (prevIn && prevIn !== 'default' && [...inputSelect.options].some((o) => o.value === prevIn)) {
               inputSelect.value = prevIn;
             } else if (phoneMic) {
               inputSelect.value = phoneMic.deviceId;
@@ -898,11 +932,19 @@
               opt.textContent = d.label || `ลำโพง ${idx + 1}`;
               outputSelect.appendChild(opt);
             });
-            if ([...outputSelect.options].some((o) => o.value === prevOut)) {
+            const prevOutExists = prevOut && [...outputSelect.options].some((o) => o.value === prevOut);
+            if (prevOutExists) {
               outputSelect.value = prevOut;
+            } else if (usingCustomSink) {
+              if ([...outputSelect.options].some((o) => o.value === 'default')) {
+                outputSelect.value = 'default';
+              }
+              await routeOutputTo('default');
             }
             // Note: Keep ctx.destination as default output on mobile so voice always plays like music/beep
             outputGroup.style.display = 'flex';
+          } else if (usingCustomSink) {
+            await routeOutputTo('default');
           }
 
           const matchedOut = outputs.find((d) => btRegex.test(d.label || ''));
@@ -930,40 +972,77 @@
       }
 
       async function requestWakeLock() {
-        if ('wakeLock' in navigator) {
-          try {
-            wakeLock = await navigator.wakeLock.request('screen');
-          } catch (_) {}
-        }
+        if (!('wakeLock' in navigator)) return;
+        const seq = ++wakeLockRequestSeq;
+        try {
+          const sentinel = await navigator.wakeLock.request('screen');
+          if (seq !== wakeLockRequestSeq || !isMicLive) {
+            try { await sentinel.release(); } catch (_) {}
+            return;
+          }
+          if (wakeLock && wakeLock !== sentinel) {
+            try { await wakeLock.release(); } catch (_) {}
+          }
+          wakeLock = sentinel;
+          sentinel.addEventListener('release', () => {
+            if (wakeLock === sentinel) {
+              wakeLock = null;
+            }
+          });
+        } catch (_) {}
       }
 
       function releaseWakeLock() {
+        wakeLockRequestSeq++;
         if (wakeLock) {
-          try { wakeLock.release(); } catch (_) {}
+          const sentinel = wakeLock;
           wakeLock = null;
+          try { sentinel.release(); } catch (_) {}
         }
       }
 
-      async function startMicStream(deviceId) {
-        if (micStream) {
-          micStream.getTracks().forEach((t) => t.stop());
-        }
+      function startMicStream(deviceId) {
+        const run = () => startMicStreamImpl(deviceId);
+        const next = micStreamChain.then(run, run);
+        micStreamChain = next.catch(() => {});
+        return next;
+      }
 
+      async function startMicStreamImpl(deviceId) {
         const useEcho = echoToggle.checked;
-        const audioConstraints = {
+        const baseConstraints = {
           echoCancellation: useEcho,
           noiseSuppression: useEcho,
           autoGainControl: useEcho
         };
+
+        let newStream;
         if (deviceId) {
-          audioConstraints.deviceId = { exact: deviceId };
+          try {
+            newStream = await navigator.mediaDevices.getUserMedia({
+              audio: { ...baseConstraints, deviceId: { exact: deviceId } }
+            });
+          } catch (err) {
+            if (err && (err.name === 'OverconstrainedError' || err.name === 'NotFoundError')) {
+              newStream = await navigator.mediaDevices.getUserMedia({ audio: baseConstraints });
+            } else {
+              throw err;
+            }
+          }
+        } else {
+          newStream = await navigator.mediaDevices.getUserMedia({ audio: baseConstraints });
         }
 
-        micStream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraints });
+        const prevStream = micStream;
+        micStream = newStream;
+        if (prevStream) {
+          prevStream.getTracks().forEach((t) => t.stop());
+        }
 
-        const audioTrack = micStream.getAudioTracks()[0];
+        const audioTrack = newStream.getAudioTracks()[0];
         if (audioTrack) {
           audioTrack.addEventListener('ended', () => {
+            if (micStream !== newStream) return;
             isInitialized = false;
             setMicLive(false);
             micBtnText.textContent = 'เชื่อมต่อใหม่';
@@ -974,8 +1053,34 @@
         if (sourceNode) {
           try { sourceNode.disconnect(); } catch (_) {}
         }
-        sourceNode = ctx.createMediaStreamSource(micStream);
+        sourceNode = ctx.createMediaStreamSource(newStream);
         sourceNode.connect(preHpFilter);
+      }
+
+      function ensureAudioContext() {
+        if (!ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          ctx = new AudioCtx({ latencyHint: 'interactive' });
+          ctx.onstatechange = () => {
+            if (isMicLive && ctx && (ctx.state === 'suspended' || ctx.state === 'interrupted') && document.visibilityState === 'visible') {
+              ctx.resume().catch(() => {});
+            }
+          };
+        }
+        return ctx;
+      }
+
+      function cleanupAudioGraph() {
+        cleanupCurrentEffect();
+        [sourceNode, preHpFilter, preLpFilter, antiHowlFilter, preGain, gateGain, masterGain, compressor, analyser].forEach((node) => {
+          if (node) {
+            try { node.disconnect(); } catch (_) {}
+          }
+        });
+        if (usingCustomSink) {
+          try { outAudio.pause(); outAudio.srcObject = null; } catch (_) {}
+          usingCustomSink = false;
+        }
       }
 
       async function initAudio() {
@@ -987,13 +1092,12 @@
 
         isInitializing = true;
         try {
-          const AudioCtx = window.AudioContext || window.webkitAudioContext;
-          if (!ctx) {
-            ctx = new AudioCtx({ latencyHint: 'interactive' });
-          }
+          ensureAudioContext();
           if (ctx.state !== 'running') {
             await ctx.resume();
           }
+
+          cleanupAudioGraph();
 
           // Anti-feedback pre-conditioning chain for Bluetooth megaphones/speakers (keeps A2DP active)
           preHpFilter = ctx.createBiquadFilter();
@@ -1037,14 +1141,17 @@
           await startMicStream(inputSelect.value || undefined);
           applyEffect(currentEffectId);
 
-          masterGain.connect(analyser);
-          analyser.connect(compressor);
-          compressor.connect(ctx.destination);
+          masterGain.connect(compressor);
+          compressor.connect(analyser);
+          analyser.connect(ctx.destination);
           usingCustomSink = false;
+
+          if (outputSelect.value && outputSelect.value !== 'default') {
+            await routeOutputTo(outputSelect.value);
+          }
 
           isInitialized = true;
           await refreshDevices();
-          startVUMeter();
           return true;
         } catch (err) {
           console.error(err);
@@ -1088,38 +1195,54 @@
           micBtnText.textContent = 'กำลังพูด (ปิด)';
           micStatus.innerHTML = '<strong>🟢 ไมค์เปิดอยู่</strong> — พูดใส่ไมค์ได้เลย';
           requestWakeLock();
+          startVUMeter();
         } else {
           micBtnText.textContent = 'เปิดไมค์';
           micStatus.innerHTML = '<strong>⚪ ปิดไมค์อยู่</strong> — แตะเพื่อเปิดพูด';
-          vuFill.style.width = '0%';
+          stopVUMeter();
           releaseWakeLock();
         }
       }
 
+      function stopVUMeter() {
+        if (vuRaf) {
+          cancelAnimationFrame(vuRaf);
+          vuRaf = null;
+        }
+        vuFill.style.width = '0%';
+      }
+
       function startVUMeter() {
         if (vuRaf) cancelAnimationFrame(vuRaf);
+        if (!isMicLive || !analyser) {
+          vuRaf = null;
+          vuFill.style.width = '0%';
+          return;
+        }
         const data = new Uint8Array(analyser.frequencyBinCount);
 
         const tick = () => {
-          if (isMicLive && analyser) {
-            analyser.getByteTimeDomainData(data);
-            let sum = 0;
-            for (let i = 0; i < data.length; i++) {
-              const v = (data[i] - 128) / 128;
-              sum += v * v;
-            }
-            const rms = Math.sqrt(sum / data.length);
-            const pct = Math.min(100, Math.round(rms * 280));
-            vuFill.style.width = pct + '%';
+          if (!isMicLive || !analyser) {
+            vuRaf = null;
+            vuFill.style.width = '0%';
+            return;
           }
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) {
+            const v = (data[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / data.length);
+          const pct = Math.min(100, Math.round(rms * 280));
+          vuFill.style.width = pct + '%';
           vuRaf = requestAnimationFrame(tick);
         };
         tick();
       }
 
       async function playTestBeep() {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!ctx) ctx = new AudioCtx({ latencyHint: 'interactive' });
+        ensureAudioContext();
         if (ctx.state !== 'running') await ctx.resume();
 
         const now = ctx.currentTime;
@@ -1176,7 +1299,7 @@
       });
 
       if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
-        navigator.mediaDevices.addEventListener('devicechange', refreshDevices);
+        navigator.mediaDevices.addEventListener('devicechange', debouncedRefreshDevices);
       }
 
       document.addEventListener('visibilitychange', async () => {
