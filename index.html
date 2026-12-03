@@ -548,17 +548,17 @@
     <section class="card">
       <div class="vol-header">
         <span>🔊 ระดับเสียงไมค์</span>
-        <span id="volValue" class="vol-value">160%</span>
+        <span id="volValue" class="vol-value">180%</span>
       </div>
-      <input id="volSlider" type="range" min="0" max="250" value="160" step="1" />
+      <input id="volSlider" type="range" min="0" max="300" value="180" step="1" />
 
       <div class="toggle-row">
         <div>
-          <strong>ลดเสียงสะท้อน / เสียงหอนอัตโนมัติ</strong>
-          <small>เปิดไว้เพื่อตัดเสียงสะท้อนจากลำโพงและกันเสียงหอน (แนะนำ)</small>
+          <strong>โหมดตัดเสียงสะท้อนของเบราว์เซอร์ (AEC)</strong>
+          <small>ปิดไว้สำหรับลำโพง/โทรโข่ง Bluetooth (หากเปิดอาจทำให้เสียงไม่ออกหรือเบา)</small>
         </div>
         <label class="switch">
-          <input id="echoToggle" type="checkbox" checked />
+          <input id="echoToggle" type="checkbox" />
           <span class="slider"></span>
         </label>
       </div>
@@ -619,6 +619,7 @@
       let sourceNode = null;
       let preHpFilter = null;
       let preLpFilter = null;
+      let antiHowlFilter = null;
       let preGain = null;
       let gateGain = null;
       let noiseGateGain = null;
@@ -815,14 +816,14 @@
       }
 
       async function routeOutputTo(deviceId) {
-        if (!ctx || !analyser) return;
+        if (!ctx || !compressor) return;
 
         // Default path: direct ctx.destination (most reliable & lowest latency on Android/iOS/Desktop)
         if (!supportsSetSinkId || !deviceId || deviceId === 'default') {
           if (usingCustomSink) {
-            try { analyser.disconnect(); } catch (_) {}
+            try { compressor.disconnect(); } catch (_) {}
             try { outAudio.pause(); outAudio.srcObject = null; } catch (_) {}
-            analyser.connect(ctx.destination);
+            compressor.connect(ctx.destination);
             usingCustomSink = false;
           }
           return;
@@ -834,8 +835,8 @@
             mediaDest = ctx.createMediaStreamDestination();
           }
           if (!usingCustomSink) {
-            try { analyser.disconnect(); } catch (_) {}
-            analyser.connect(mediaDest);
+            try { compressor.disconnect(); } catch (_) {}
+            compressor.connect(mediaDest);
             outAudio.srcObject = mediaDest.stream;
             usingCustomSink = true;
           }
@@ -843,8 +844,8 @@
           await outAudio.play();
         } catch (err) {
           console.warn('Custom sink fallback to ctx.destination:', err);
-          try { analyser.disconnect(); } catch (_) {}
-          analyser.connect(ctx.destination);
+          try { compressor.disconnect(); } catch (_) {}
+          compressor.connect(ctx.destination);
           usingCustomSink = false;
         }
       }
@@ -947,7 +948,7 @@
         const audioConstraints = {
           echoCancellation: useEcho,
           noiseSuppression: useEcho,
-          autoGainControl: true
+          autoGainControl: useEcho
         };
         if (deviceId) {
           audioConstraints.deviceId = { exact: deviceId };
@@ -989,17 +990,23 @@
             await ctx.resume();
           }
 
-          // Anti-feedback pre-conditioning chain (cuts sub-rumble & piercing high howl)
+          // Anti-feedback pre-conditioning chain for Bluetooth megaphones/speakers (keeps A2DP active)
           preHpFilter = ctx.createBiquadFilter();
           preHpFilter.type = 'highpass';
-          preHpFilter.frequency.value = 110;
+          preHpFilter.frequency.value = 140;
 
           preLpFilter = ctx.createBiquadFilter();
           preLpFilter.type = 'lowpass';
-          preLpFilter.frequency.value = 7200;
+          preLpFilter.frequency.value = 6000;
+
+          antiHowlFilter = ctx.createBiquadFilter();
+          antiHowlFilter.type = 'peaking';
+          antiHowlFilter.frequency.value = 2200;
+          antiHowlFilter.Q.value = 1.4;
+          antiHowlFilter.gain.value = -2.5;
 
           preGain = ctx.createGain();
-          preGain.gain.value = 2.0; // Clean pre-amp boost
+          preGain.gain.value = 3.2; // Strong clean pre-amp boost for megaphones
 
           gateGain = ctx.createGain();
           gateGain.gain.value = 0;
@@ -1011,26 +1018,27 @@
           masterGain.gain.value = Number(volSlider.value) / 100;
 
           compressor = ctx.createDynamicsCompressor();
-          compressor.threshold.value = -14;
-          compressor.knee.value = 12;
-          compressor.ratio.value = 10;
+          compressor.threshold.value = -16;
+          compressor.knee.value = 10;
+          compressor.ratio.value = 12;
           compressor.attack.value = 0.002;
-          compressor.release.value = 0.12;
+          compressor.release.value = 0.1;
 
           analyser = ctx.createAnalyser();
           analyser.fftSize = 256;
 
           preHpFilter.connect(preLpFilter);
-          preLpFilter.connect(preGain);
+          preLpFilter.connect(antiHowlFilter);
+          antiHowlFilter.connect(preGain);
           preGain.connect(gateGain);
 
           await startMicStream(inputSelect.value || undefined);
           applyEffect(currentEffectId);
 
-          masterGain.connect(noiseGateGain);
+          masterGain.connect(analyser);
+          analyser.connect(noiseGateGain);
           noiseGateGain.connect(compressor);
-          compressor.connect(analyser);
-          analyser.connect(ctx.destination);
+          compressor.connect(ctx.destination);
           usingCustomSink = false;
 
           isInitialized = true;
@@ -1105,8 +1113,8 @@
 
             // Gentle automatic noise/echo gate when idle between words
             if (noiseGateGain && ctx) {
-              const targetGate = rms > 0.007 ? 1.0 : 0.35;
-              noiseGateGain.gain.setTargetAtTime(targetGate, ctx.currentTime, rms > 0.007 ? 0.008 : 0.14);
+              const targetGate = rms > 0.008 ? 1.0 : 0.25;
+              noiseGateGain.gain.setTargetAtTime(targetGate, ctx.currentTime, rms > 0.008 ? 0.006 : 0.12);
             }
           }
           vuRaf = requestAnimationFrame(tick);
